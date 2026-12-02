@@ -50,8 +50,12 @@ def train_one_seed(seed):
         print("Encoder tidak ditemukan")
         return None
     
-    criterion = nn.CrossEntropyLoss()
-    optimizer = optim.Adam(model.parameters(), lr=Config.LEARNING_RATE)
+    
+    class_weights = torch.tensor([2.5, 2.0, 1.5, 1.0, 1.0]).to(device)
+    criterion = nn.CrossEntropyLoss(weight=class_weights)
+    
+    optimizer = optim.Adam(model.parameters(), lr=Config.LEARNING_RATE, weight_decay=1e-3)
+
     scheduler = ReduceLROnPlateau(optimizer, mode="max", factor=Config.LR_FACTOR, patience=Config.LR_PATIENCE)
     
     best_acc = 0
@@ -62,7 +66,6 @@ def train_one_seed(seed):
         model.train()
         correct, total, total_loss = 0, 0, 0
         for inputs, targets in tqdm(train_loader, desc=f"Seed {seed} | Epoch {epoch+1}"):
-            # FIX: Tambahan non_blocking=True
             inputs = inputs.to(device, non_blocking=True)
             targets = targets.to(device, non_blocking=True)
             
@@ -94,7 +97,6 @@ def train_one_seed(seed):
         val_acc = 100 * val_correct / val_total
         epoch_loss = total_loss / len(train_loader)
         
-        # FIX: Tambahin Train Acc di print console biar kelihatan progresnya
         print(f"Epoch {epoch+1} | Train Loss: {epoch_loss:.4f} | Train Acc: {acc:.2f}% | Val Acc: {val_acc:.2f}%")
         
         seed_history.append({

@@ -34,7 +34,7 @@ class Config:
     NUM_WORKERS = 4
     PIN_MEMORY = True
     
-    EARLY_STOPPING_PATIENCE = 5
+    EARLY_STOPPING_PATIENCE = 3
     LR_FACTOR = 0.1
     LR_PATIENCE = 3
     

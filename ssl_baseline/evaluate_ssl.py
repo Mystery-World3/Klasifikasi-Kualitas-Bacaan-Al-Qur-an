@@ -1,4 +1,3 @@
-
 import os
 import sys
 import json
@@ -8,7 +7,6 @@ import argparse
 PROJECT_ROOT = os.path.dirname(
     os.path.dirname(os.path.abspath(__file__))
 )
-
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
@@ -44,9 +42,10 @@ LABELS = [
 ]
 LABEL_MAP = {name: i for i, name in enumerate(LABELS)}
 
-MODEL_DIR = os.path.join(Config.MODEL_DIR, "ssl")
-RESULT_DIR = os.path.join(Config.RESULT_DIR, "ssl")
-FIGURE_DIR = os.path.join(Config.FIGURE_DIR, "ssl")
+# PERBAIKAN PATH: Sesuaikan dengan train_semi_supervised.py ("semi_supervised")
+MODEL_DIR = os.path.join(Config.MODEL_DIR, "semi_supervised")
+RESULT_DIR = os.path.join(Config.RESULT_DIR, "semi_supervised")
+FIGURE_DIR = os.path.join(Config.FIGURE_DIR, "semi_supervised")
 
 os.makedirs(RESULT_DIR, exist_ok=True)
 os.makedirs(FIGURE_DIR, exist_ok=True)
@@ -56,13 +55,9 @@ DEVICE = torch.device(Config.DEVICE)
 
 def get_label_from_path(path):
     filename = os.path.basename(path)
-
-    # Urutkan nama kelas dari yang terpanjang agar
-    # JAYYID_JIDDAN tidak terbaca sebagai JAYYID.
     for name in sorted(LABEL_MAP, key=len, reverse=True):
         if filename.startswith(name):
             return LABEL_MAP[name]
-
     raise ValueError(f"Label tidak dikenali: {filename}")
 
 
@@ -78,9 +73,7 @@ def load_feature(path):
         elif "spectrogram" in obj:
             obj = obj["spectrogram"]
         else:
-            raise ValueError(
-                f"Key fitur tidak ditemukan pada file: {path}"
-            )
+            obj = list(obj.values())[0]
 
     if not isinstance(obj, torch.Tensor):
         raise TypeError(f"Fitur bukan Tensor: {path}")
@@ -94,7 +87,6 @@ class TestDataset(Dataset):
             (path, get_label_from_path(path))
             for path in test_files
         ]
-
         missing = [
             path for path, _ in self.samples
             if not os.path.isfile(path)
@@ -115,20 +107,19 @@ class TestDataset(Dataset):
 
 
 @torch.inference_mode()
-def evaluate_model(model, loader, seed):
+def evaluate_model(model, loader, seed, phase_label):
     model.eval()
     y_true, y_pred = [], []
 
     progress = tqdm(
         loader,
-        desc=f"Seed {seed} - batch test",
+        desc=f"[{phase_label}] Seed {seed} - test",
         unit="batch",
         dynamic_ncols=True,
     )
 
     for inputs, targets in progress:
         inputs = inputs.to(DEVICE, non_blocking=True)
-
         outputs = model(inputs)
         predictions = outputs.argmax(dim=1)
 
@@ -138,27 +129,33 @@ def evaluate_model(model, loader, seed):
     return np.asarray(y_true), np.asarray(y_pred)
 
 
-def save_summary(rows):
-    # Simpan progres setelah setiap seed, bukan hanya di akhir.
+def save_summary(rows, filename):
     df = pd.DataFrame(
         rows,
         columns=["seed", "accuracy", "precision", "recall", "f1"],
     )
-    output_path = os.path.join(RESULT_DIR, "summary_result.csv")
+    output_path = os.path.join(RESULT_DIR, filename)
     df.to_csv(output_path, index=False)
     return output_path
 
 
-def evaluate(seeds, batch_size, num_workers, skip_done):
-    print(f"Device       : {DEVICE}", flush=True)
-    print(f"Seeds        : {seeds}", flush=True)
-    print(f"Batch size   : {batch_size}", flush=True)
-    print(f"Num workers  : {num_workers}", flush=True)
+def run_phase_evaluation(phase, seeds, batch_size, num_workers, skip_done):
+    if phase == "pseudo":
+        ckpt_template = "semi_supervised_classifier_seed_{seed}.pth"
+        summary_file = "summary_result_semi_supervised.csv"
+        report_prefix = "classification_report_semi_supervised"
+        cm_prefix = "confusion_matrix_semi_supervised"
+        title_prefix = "Semi-Supervised Pseudo-Labeling"
+    else:
+        ckpt_template = "semi_supervised_initial_seed_{seed}.pth"
+        summary_file = "summary_result_initial_supervised.csv"
+        report_prefix = "classification_report_initial_supervised"
+        cm_prefix = "confusion_matrix_initial_supervised"
+        title_prefix = "Initial Supervised (Fase 1)"
 
-    summary_path = os.path.join(RESULT_DIR, "summary_result.csv")
+    summary_path = os.path.join(RESULT_DIR, summary_file)
     rows = []
 
-    # Izinkan melanjutkan seed yang sudah selesai.
     if skip_done and os.path.exists(summary_path):
         old_df = pd.read_csv(summary_path)
         if "seed" in old_df.columns:
@@ -167,6 +164,10 @@ def evaluate(seeds, batch_size, num_workers, skip_done):
 
     completed = {int(row["seed"]) for row in rows}
 
+    print(f"\n{'#' * 60}", flush=True)
+    print(f"EVALUASI TEST SET: {title_prefix}", flush=True)
+    print(f"{'#' * 60}", flush=True)
+
     for seed in seeds:
         if seed in completed:
             print(f"Seed {seed} sudah ada di CSV, dilewati.", flush=True)
@@ -174,17 +175,13 @@ def evaluate(seeds, batch_size, num_workers, skip_done):
 
         start = time.time()
         print(f"\n{'=' * 55}", flush=True)
-        print(f"Memulai evaluasi seed {seed}", flush=True)
+        print(f"Memulai evaluasi {title_prefix} | Seed {seed}", flush=True)
         print(f"{'=' * 55}", flush=True)
 
         set_seed(seed)
 
-        model_path = os.path.join(
-            MODEL_DIR, f"ssl_classifier_seed_{seed}.pth"
-        )
-        split_path = os.path.join(
-            Config.SPLIT_DIR, f"seed_{seed}.json"
-        )
+        model_path = os.path.join(MODEL_DIR, ckpt_template.format(seed=seed))
+        split_path = os.path.join(Config.SPLIT_DIR, f"seed_{seed}.json")
 
         if not os.path.isfile(model_path):
             print(f"Checkpoint tidak ditemukan: {model_path}", flush=True)
@@ -232,8 +229,7 @@ def evaluate(seeds, batch_size, num_workers, skip_done):
         model.load_state_dict(checkpoint, strict=True)
         model.to(DEVICE)
 
-        print("Checkpoint dimuat. Evaluasi dimulai...", flush=True)
-        y_true, y_pred = evaluate_model(model, loader, seed)
+        y_true, y_pred = evaluate_model(model, loader, seed, phase)
 
         metrics = {
             "seed": seed,
@@ -249,22 +245,22 @@ def evaluate(seeds, batch_size, num_workers, skip_done):
             ),
         }
 
-        print("\nMetrik:", flush=True)
+        print("\nMetrik Test Set:", flush=True)
         for key, value in metrics.items():
             if key != "seed":
-                print(f"{key:10s}: {value:.4f}", flush=True)
+                print(f"{key:10s}: {value * 100:.2f}% ({value:.4f})", flush=True)
 
         report = classification_report(
             y_true,
             y_pred,
             labels=list(range(len(LABELS))),
             target_names=LABELS,
+            digits=4,
             zero_division=0,
         )
+        print("\n" + report, flush=True)
 
-        report_path = os.path.join(
-            RESULT_DIR, f"classification_report_seed_{seed}.txt"
-        )
+        report_path = os.path.join(RESULT_DIR, f"{report_prefix}_seed_{seed}.txt")
         with open(report_path, "w", encoding="utf-8") as f:
             f.write(report)
 
@@ -280,20 +276,19 @@ def evaluate(seeds, batch_size, num_workers, skip_done):
             ax=ax, cmap="Blues", values_format="d",
             xticks_rotation=45
         )
-        ax.set_title(f"Confusion Matrix - Seed {seed}")
+        ax.set_title(f"Confusion Matrix - {title_prefix} (Seed {seed})")
         fig.tight_layout()
         fig.savefig(
-            os.path.join(FIGURE_DIR, f"confusion_matrix_seed_{seed}.png"),
-            dpi=150,
+            os.path.join(FIGURE_DIR, f"{cm_prefix}_seed_{seed}.png"),
+            dpi=300,
             bbox_inches="tight",
         )
         plt.close(fig)
 
         rows.append(metrics)
-        summary_path = save_summary(rows)
+        summary_path = save_summary(rows, summary_file)
 
-        print(f"Seed {seed} selesai dalam {(time.time() - start) / 60:.2f} menit.", flush=True)
-        print(f"CSV sementara tersimpan: {summary_path}", flush=True)
+        print(f"Seed {seed} selesai dalam {(time.time() - start):.1f} detik.", flush=True)
 
         del model, loader, dataset, checkpoint, y_true, y_pred
         if DEVICE.type == "cuda":
@@ -301,36 +296,41 @@ def evaluate(seeds, batch_size, num_workers, skip_done):
 
     if rows:
         df = pd.DataFrame(rows).sort_values("seed")
-        save_summary(df.to_dict("records"))
-        print("\nRINGKASAN EVALUASI SSL", flush=True)
+        save_summary(df.to_dict("records"), summary_file)
+        print(f"\nRINGKASAN EVALUASI TEST SET ({title_prefix})", flush=True)
         print(df.to_string(index=False), flush=True)
-        print("\nRata-rata metrik:", flush=True)
-        print(
-            df[["accuracy", "precision", "recall", "f1"]]
-            .mean()
-            .to_string(),
-            flush=True,
-        )
-        print(f"\nHasil CSV: {summary_path}", flush=True)
+        print("\nRata-rata & Std Deviasi (%):", flush=True)
+        for col in ["accuracy", "precision", "recall", "f1"]:
+            mean_v = df[col].mean() * 100
+            std_v = df[col].std(ddof=1) * 100 if len(df) > 1 else 0.0
+            print(f"{col:10s}: {mean_v:.2f}% ± {std_v:.2f}%", flush=True)
+        print(f"Hasil CSV: {summary_path}", flush=True)
     else:
-        print("Belum ada seed yang berhasil dievaluasi.", flush=True)
+        print(f"Belum ada seed yang berhasil dievaluasi untuk {title_prefix}.", flush=True)
+
+
+def evaluate(seeds, batch_size, num_workers, skip_done, phase):
+    print(f"Device       : {DEVICE}", flush=True)
+    print(f"Model Dir    : {MODEL_DIR}", flush=True)
+    print(f"Seeds        : {seeds}", flush=True)
+    print(f"Phase        : {phase}", flush=True)
+
+    phases = ["initial", "pseudo"] if phase == "both" else [phase]
+    for p in phases:
+        run_phase_evaluation(p, seeds, batch_size, num_workers, skip_done)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument(
-        "--seeds",
-        nargs="+",
-        type=int,
-        default=Config.SEEDS,
-        help="Contoh: --seeds 42 untuk tes satu seed",
-    )
+    parser.add_argument("--seeds", nargs="+", type=int, default=Config.SEEDS)
     parser.add_argument("--batch-size", type=int, default=16)
     parser.add_argument("--num-workers", type=int, default=0)
+    parser.add_argument("--skip-done", action="store_true")
     parser.add_argument(
-        "--skip-done",
-        action="store_true",
-        help="Lewati seed yang sudah tercatat di summary_result.csv",
+        "--phase",
+        choices=["pseudo", "initial", "both"],
+        default="both",
+        help="Evaluasi Fase 2 (pseudo), Fase 1 (initial), atau keduanya (both)",
     )
     args = parser.parse_args()
 
@@ -339,4 +339,5 @@ if __name__ == "__main__":
         batch_size=args.batch_size,
         num_workers=args.num_workers,
         skip_done=args.skip_done,
+        phase=args.phase,
     )

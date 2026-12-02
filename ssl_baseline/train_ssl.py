@@ -382,18 +382,6 @@ def create_unlabeled_dataset():
 
 def create_model():
 
-    # ========================================================
-    # PENTING:
-    #
-    # pretrained=True:
-    # menggunakan ImageNet pretrained ResNet-18.
-    #
-    #
-    # Jadi baseline ini:
-    # SSL + Pseudo-Labeling
-    # WITHOUT Contrastive Learning
-    # ========================================================
-
     model = ContrastiveModel(
         num_classes=len(LABELS),
         mode="finetune",
@@ -566,11 +554,13 @@ def initial_training(
     )
     print("=" * 70)
 
-    criterion = nn.CrossEntropyLoss()
+    class_weights = torch.tensor([2.5, 2.0, 1.5, 1.0, 1.0]).to(DEVICE)
+    criterion = nn.CrossEntropyLoss(weight=class_weights)
 
     optimizer = optim.Adam(
         model.parameters(),
-        lr=Config.LEARNING_RATE
+        lr=Config.LEARNING_RATE,
+        weight_decay=1e-3
     )
 
     scheduler = ReduceLROnPlateau(
@@ -676,7 +666,7 @@ def generate_pseudo_labels(
     model,
     unlabeled_dataset,
     seed,
-    threshold=0.95
+    threshold=0.99
 ):
 
     print()
@@ -853,11 +843,13 @@ def ssl_training(
         pin_memory=Config.PIN_MEMORY
     )
 
-    criterion = nn.CrossEntropyLoss()
+    class_weights = torch.tensor([2.5, 2.0, 1.5, 1.0, 1.0]).to(DEVICE)
+    criterion = nn.CrossEntropyLoss(weight=class_weights)
 
     optimizer = optim.Adam(
         model.parameters(),
-        lr=Config.LEARNING_RATE
+        lr=Config.LEARNING_RATE,
+        weight_decay=1e-3
     )
 
     scheduler = ReduceLROnPlateau(
@@ -960,7 +952,7 @@ def ssl_training(
 
 def train_one_seed(
     seed,
-    threshold=0.95
+    threshold=0.99
 ):
 
     print()
@@ -1159,7 +1151,7 @@ if __name__ == "__main__":
     )
 
     print(
-        "Threshold : 0.95"
+        "Threshold : 0.99"
     )
 
     results = []
@@ -1170,7 +1162,7 @@ if __name__ == "__main__":
 
             result = train_one_seed(
                 seed,
-                threshold=0.95
+                threshold=0.99
             )
 
             results.append(

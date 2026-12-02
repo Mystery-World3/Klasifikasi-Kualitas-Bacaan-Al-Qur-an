@@ -2,7 +2,6 @@ import torch
 import torch.nn as nn
 import torchvision.models as models
 
-
 class ContrastiveModel(nn.Module):
     def __init__(
         self,
@@ -14,8 +13,6 @@ class ContrastiveModel(nn.Module):
 
         self.mode = mode
 
-        # Untuk training:
-        # pretrained=True -> gunakan bobot ImageNet ResNet18
         weights = (
             models.ResNet18_Weights.DEFAULT
             if pretrained
@@ -50,10 +47,10 @@ class ContrastiveModel(nn.Module):
             nn.Linear(256, 128)
         )
 
-        # 3. Classification Head
-        self.classifier_head = nn.Linear(
-            num_features,
-            num_classes
+        # 3. Classification Head (DITAMBAH DROPOUT DI SINI)
+        self.classifier_head = nn.Sequential(
+            nn.Dropout(p=0.5),
+            nn.Linear(num_features, num_classes)
         )
 
     def forward(self, x):
