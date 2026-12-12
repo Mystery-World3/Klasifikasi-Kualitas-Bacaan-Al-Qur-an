@@ -61,6 +61,7 @@ def train_one_seed(seed):
     best_acc = 0
     patience = 0
     seed_history = []
+    WARMUP_EPOCHS = 10
     
     for epoch in range(Config.EPOCHS_FINETUNE):
         model.train()
@@ -115,9 +116,10 @@ def train_one_seed(seed):
             patience = 0
             torch.save(model.state_dict(), target_model_path)
         else:
-            patience += 1
+            if epoch + 1 >= WARMUP_EPOCHS:
+                patience += 1
             
-        if patience >= Config.EARLY_STOPPING_PATIENCE:
+        if epoch + 1 >= WARMUP_EPOCHS and patience >= Config.EARLY_STOPPING_PATIENCE:
             print("Early Stopping")
             break
             

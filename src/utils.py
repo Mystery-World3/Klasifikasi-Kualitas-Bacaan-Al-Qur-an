@@ -42,7 +42,7 @@ class AudioUtil:
     def add_noise(sig):
         noise = np.random.randn(len(sig))
         noise = noise / np.max(np.abs(noise))
-        sig = sig + 0.003 * noise
+        sig = sig + 0.05 * noise
         return sig
 
     @staticmethod

@@ -20,8 +20,8 @@ class Config:
     N_MELS = 64
     N_FFT = 2048
     HOP_LENGTH = 512
-    F_MIN = 20
-    F_MAX = 8000
+    F_MIN = 0
+    F_MAX = 11025
     
     EMBEDDING_DIM = 128
     TEMPERATURE = 0.5
