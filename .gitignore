@@ -52,3 +52,8 @@ summary_result.csv
 
 # Local Agents / Tooling
 .agents/
+
+# Documents
+*.docx
+*.doc
+*.pdf
