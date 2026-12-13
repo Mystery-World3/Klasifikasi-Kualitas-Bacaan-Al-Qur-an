@@ -40,6 +40,7 @@ splits/
 # Kaggle
 working/
 input/
+kaggle_output_full/
 
 # Cache
 .cache/
