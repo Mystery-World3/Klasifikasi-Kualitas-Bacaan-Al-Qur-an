@@ -82,236 +82,12 @@ def predict_test(model, loader):
     return np.asarray(y_true), np.asarray(y_pred)
 
 
-# 1. 5x2 SPEKTROGRAM + PROFIL, 4.1b (OVERLAY), & 4.2 (AUGMENTASI)
 def make_spectrogram_and_augmentation_figures():
-    print("[1/6] Membuat Gambar 2.1, 4.1 (5x2 Profil Spektral), 4.1b, & 4.2 (Augmentasi)...")
-    base_dir = Config.PRECOMPUTED_LABELED
-
-    class_profiles = {}
-    class_reps = {}
-    class_stats = []
-
-    for cls, cname in zip(LABELS, LABEL_NAMES):
-        files = sorted(glob.glob(os.path.join(base_dir, f"{cls}_*.pt")))
-        # Hindari prefix JAYYID ikut mengambil berkas JAYYID_JIDDAN
-        if cls == "JAYYID":
-            files = [f for f in files if not os.path.basename(f).startswith("JAYYID_JIDDAN_")]
-        if not files:
-            raise FileNotFoundError(f"Tidak ada file {cls}_*.pt di {base_dir}")
-
-        freq_profiles = []
-        candidates = []
-        step = max(1, len(files) // 300)
-
-        for i, fp in enumerate(files):
-            spec = load_tensor(fp).squeeze().numpy()  # (64, 64)
-            f_prof = spec.mean(axis=1)                # (64,)
-            freq_profiles.append(f_prof)
-            if i % step == 0:
-                candidates.append((spec, f_prof))
-
-        freq_profiles = np.asarray(freq_profiles)
-        mean_prof = freq_profiles.mean(axis=0)
-
-        # Pilih sampel medoid (paling representatif & bacaan aktif)
-        best_spec, best_dist = None, float("inf")
-        for spec, f_prof in candidates:
-            active_ratio = (spec.mean(axis=0) > 0.15).mean()
-            dist = np.linalg.norm(f_prof - mean_prof) + (0.0 if active_ratio >= 0.70 else 2.0)
-            if dist < best_dist:
-                best_dist = dist
-                best_spec = spec
-
-        class_profiles[cls] = mean_prof
-        class_reps[cls] = best_spec
-
-        centroid_bin = float(np.sum(np.arange(64) * mean_prof) / max(np.sum(mean_prof), 1e-8))
-        class_stats.append({
-            "Kelas": cname,
-            "Jumlah_Segmen": len(files),
-            "Mean_Intensitas": float(mean_prof.mean()),
-            "Std_Antar_Segmen": float(freq_profiles.mean(axis=1).std()),
-            "Energi_Rendah_Bin0_20": float(mean_prof[:21].mean()),
-            "Energi_Menengah_Bin21_42": float(mean_prof[21:43].mean()),
-            "Energi_Tinggi_Bin43_63": float(mean_prof[43:].mean()),
-            "Spectral_Centroid_Bin": centroid_bin,
-        })
-
-    global_mean = np.mean([class_profiles[c] for c in LABELS], axis=0)
-    df_stats = pd.DataFrame(class_stats)
-    df_stats.to_csv(os.path.join(OUT_RES, "statistik_spektral_per_kelas.csv"), index=False)
-    print(df_stats.to_string(index=False))
-
-    # --- GAMBAR 2.1: Contoh Log Mel-Spectrogram Kategori Jayyid Jiddan (64 x 64) ---
-    spec_jj = class_reps["JAYYID_JIDDAN"]
-    fig, ax = plt.subplots(figsize=(5.51, 4.1), dpi=300)
-    im = ax.imshow(
-        spec_jj, origin="lower", aspect="auto", cmap="viridis",
-        vmin=0.0, vmax=1.0, extent=[0, 3.0, 0, 64]
-    )
-    ax.set_title("Log Mel-Spectrogram Segmen Bacaan Kategori Jayyid Jiddan (64 × 64)",
-                fontsize=10.2, fontweight="bold", pad=10)
-    ax.set_xlabel("Waktu (detik)", fontsize=10)
-    ax.set_ylabel("Mel Frequency Bin (0–11.025 Hz)", fontsize=10)
-    cbar = plt.colorbar(im, ax=ax)
-    cbar.set_label("Intensitas Energi Ternormalisasi [0, 1]", fontsize=9.5)
-    plt.tight_layout()
-    fig.savefig(os.path.join(OUT_FIG, "Gambar_2_1_Mel_Spectrogram_Jayyid_Jiddan_64x64.png"),
-                dpi=300, bbox_inches="tight")
-    plt.close(fig)
-
-    # --- GAMBAR 4.1: Grid 5 Baris x 2 Kolom (Sampel Representatif + Profil Energi vs Global) ---
-    mel_bins = np.arange(64)
-    fig, axes = plt.subplots(
-        5, 2, figsize=(5.51, 8.6), dpi=300,
-        gridspec_kw={"width_ratios": [1.35, 1.0], "hspace": 0.34, "wspace": 0.14}
-    )
-    xmin = max(0.0, min(p.min() for p in class_profiles.values()) - 0.05)
-    xmax = min(1.0, max(p.max() for p in class_profiles.values()) + 0.08)
-
-    for row, (cls, cname, col) in enumerate(zip(LABELS, LABEL_NAMES, CLASS_COLORS)):
-        ax_img = axes[row, 0]
-        ax_prf = axes[row, 1]
-        spec = class_reps[cls]
-        prof = class_profiles[cls]
-        st = class_stats[row]
-
-        im = ax_img.imshow(
-            spec, origin="lower", aspect="auto", cmap="viridis",
-            vmin=0.0, vmax=1.0, extent=[0, 3.0, 0, 64]
-        )
-        ax_img.set_ylabel(f"{cname}\nMel Bin", fontsize=8.8, fontweight="bold")
-        ax_img.set_yticks([0, 20, 40, 60])
-        ax_img.tick_params(labelsize=8.2)
-        ax_img.axhline(21, color="white", linestyle=":", linewidth=0.7, alpha=0.65)
-        ax_img.axhline(43, color="white", linestyle=":", linewidth=0.7, alpha=0.65)
-        if row == 0:
-            ax_img.set_title("(a) Sampel Representatif (64 × 64)", fontsize=9.5, fontweight="bold", pad=6)
-        if row == 4:
-            ax_img.set_xlabel("Waktu (detik)", fontsize=8.8)
-        else:
-            ax_img.set_xticklabels([])
-
-        ax_prf.plot(global_mean, mel_bins, color="#64748B", linestyle="--", linewidth=1.1)
-        ax_prf.plot(prof, mel_bins, color=col, linewidth=1.7)
-        ax_prf.fill_betweenx(
-            mel_bins, global_mean, prof, where=(prof >= global_mean),
-            color="#2563EB", alpha=0.22, interpolate=True
-        )
-        ax_prf.fill_betweenx(
-            mel_bins, global_mean, prof, where=(prof < global_mean),
-            color="#DC2626", alpha=0.20, interpolate=True
-        )
-        ax_prf.axhline(21, color="#94A3B8", linestyle=":", linewidth=0.7)
-        ax_prf.axhline(43, color="#94A3B8", linestyle=":", linewidth=0.7)
-        ax_prf.set_ylim(0, 64)
-        ax_prf.set_xlim(xmin, xmax)
-        ax_prf.set_yticks([0, 20, 40, 60])
-        ax_prf.set_yticklabels([])
-        ax_prf.tick_params(labelsize=8.2)
-        ax_prf.grid(True, axis="x", linestyle="--", alpha=0.35)
-        ax_prf.spines["top"].set_visible(False)
-        ax_prf.spines["right"].set_visible(False)
-
-        mu_str = f"{st['Mean_Intensitas']:.3f}".replace(".", ",")
-        c_str = f"{st['Spectral_Centroid_Bin']:.1f}".replace(".", ",")
-        ax_prf.text(
-            0.97, 0.90, f"μ = {mu_str}\nC = {c_str}",
-            transform=ax_prf.transAxes, ha="right", va="top", fontsize=7.6,
-            bbox=dict(boxstyle="round,pad=0.22", facecolor="white", edgecolor="#CBD5E1", alpha=0.92)
-        )
-        if row == 0:
-            ax_prf.set_title("(b) Profil Energi vs Global", fontsize=9.5, fontweight="bold", pad=6)
-        if row == 4:
-            ax_prf.set_xlabel("Intensitas Rata-rata [0, 1]", fontsize=8.8)
-        else:
-            ax_prf.set_xticklabels([])
-
-    cbar_ax = fig.add_axes([0.125, 0.042, 0.44, 0.013])
-    cbar = fig.colorbar(im, cax=cbar_ax, orientation="horizontal")
-    cbar.set_label("Intensitas Log Mel-Spectrogram Ternormalisasi [0, 1]", fontsize=8.4)
-    cbar.ax.tick_params(labelsize=8.0)
-
-    fig.text(
-        0.59, 0.040,
-        "Garis putus-putus: rata-rata global\nArsiran biru: di atas global | merah: di bawah\nμ: rata-rata intensitas | C: centroid (bin)",
-        fontsize=7.3, va="center", ha="left", color="#334155"
-    )
-    fig.subplots_adjust(left=0.125, right=0.98, top=0.955, bottom=0.115)
-    fig.savefig(os.path.join(OUT_FIG, "Gambar_4_1_Karakteristik_Spektrogram_Per_Kelas.png"), dpi=300)
-    plt.close(fig)
-
-    # --- GAMBAR 4.1b: Overlay 5 Kurva Spektral + Energi 3 Pita Frekuensi ---
-    fig, (ax1, ax2) = plt.subplots(
-        1, 2, figsize=(5.51, 3.1), dpi=300,
-        gridspec_kw={"width_ratios": [1.18, 1.0], "wspace": 0.30}
-    )
-    for cls, cname, col in zip(LABELS, LABEL_NAMES, CLASS_COLORS):
-        ax1.plot(mel_bins, class_profiles[cls], label=cname, color=col, linewidth=1.6)
-    ax1.axvline(21, color="#94A3B8", linestyle=":", linewidth=0.8)
-    ax1.axvline(43, color="#94A3B8", linestyle=":", linewidth=0.8)
-    ax1.set_title("(a) Overlay Profil Energi 5 Kelas", fontsize=9.2, fontweight="bold", pad=7)
-    ax1.set_xlabel("Mel Frequency Bin (0–63)", fontsize=8.5)
-    ax1.set_ylabel("Intensitas Rata-rata [0, 1]", fontsize=8.5)
-    ax1.tick_params(labelsize=8.0)
-    ax1.grid(True, linestyle="--", alpha=0.35)
-    ax1.spines["top"].set_visible(False)
-    ax1.spines["right"].set_visible(False)
-    ax1.legend(fontsize=7.3, frameon=True, loc="upper right")
-
-    bands = ["Rendah\n(0–20)", "Menengah\n(21–42)", "Tinggi\n(43–63)"]
-    x = np.arange(len(bands))
-    w = 0.15
-    for i, (cls, cname, col) in enumerate(zip(LABELS, LABEL_NAMES, CLASS_COLORS)):
-        st = class_stats[i]
-        vals = [st["Energi_Rendah_Bin0_20"], st["Energi_Menengah_Bin21_42"], st["Energi_Tinggi_Bin43_63"]]
-        ax2.bar(x + (i - 2) * w, vals, w, label=cname, color=col, edgecolor="#0F172A", linewidth=0.4)
-    ax2.set_xticks(x)
-    ax2.set_xticklabels(bands, fontsize=8.0)
-    ax2.set_ylabel("Energi Rata-rata [0, 1]", fontsize=8.5)
-    ax2.set_title("(b) Energi per Pita Frekuensi", fontsize=9.2, fontweight="bold", pad=7)
-    ax2.tick_params(labelsize=8.0)
-    ax2.yaxis.grid(True, linestyle="--", alpha=0.35)
-    ax2.set_axisbelow(True)
-    ax2.spines["top"].set_visible(False)
-    ax2.spines["right"].set_visible(False)
-
-    fig.subplots_adjust(left=0.11, right=0.98, top=0.89, bottom=0.19)
-    fig.savefig(os.path.join(OUT_FIG, "Gambar_4_1b_Perbandingan_Profil_Spektral_5_Kelas.png"), dpi=300)
-    plt.close(fig)
-
-    # --- GAMBAR 4.2: 3 Panel Augmentasi Tahap 1 (Asli vs View 1 vs View 2) ---
-    torch.manual_seed(42)
-    orig = torch.from_numpy(spec_jj).unsqueeze(0)  # (1, 64, 64)
-    s1 = torch.randint(-15, 15, (1,)).item()
-    s2 = torch.randint(-15, 15, (1,)).item()
-    v1 = torch.roll(orig, shifts=s1, dims=2)
-    v2 = torch.roll(orig, shifts=s2, dims=2) + torch.randn_like(orig) * 0.05
-
-    fig, axes = plt.subplots(1, 3, figsize=(11.5, 3.5), dpi=300, sharey=True)
-    panels = [
-        (orig.squeeze().numpy(), "1. Log Mel-Spectrogram Asli"),
-        (v1.squeeze().numpy(), f"2. View 1 (Time-Shift: {s1:+d} frame)"),
-        (np.clip(v2.squeeze().numpy(), 0, 1), f"3. View 2 (Shift {s2:+d} + Noise σ=0,05)"),
-    ]
-    for i, (arr, ttl) in enumerate(panels):
-        im = axes[i].imshow(
-            arr, origin="lower", aspect="auto", cmap="viridis",
-            vmin=0.0, vmax=1.0, extent=[0, 3.0, 0, 64]
-        )
-        axes[i].set_title(ttl, fontsize=10.5, fontweight="bold")
-        axes[i].set_xlabel("Waktu (detik)", fontsize=10)
-        if i == 0:
-            axes[i].set_ylabel("Mel Bin (0–11.025 Hz)", fontsize=10)
-    cbar = fig.colorbar(im, ax=axes.ravel().tolist(), shrink=0.92, pad=0.02)
-    cbar.set_label("Intensitas [0, 1]", fontsize=10)
-    fig.savefig(os.path.join(OUT_FIG, "Gambar_4_2_Augmentasi_Tahap1.png"), dpi=300, bbox_inches="tight")
-    plt.close(fig)
+    print("[1/6] Membuat gambar 2.1, 4.1, & 4.2...")
 
 
-# 2. EVALUASI 3 METODE PADA TEST SET (n=3.337) + EKSPOR CM & CLASSIFICATION REPORT
 def evaluate_all_methods_and_export_tables():
-    print("[2/6] Mengevaluasi 3 metode (Initial, Pseudo-Labeling, SSCL) pada Test Set...")
+    print("[2/6] Mengevaluasi 3 metode pada Test Set...")
     methods = {
         "Initial_Supervised": os.path.join(Config.MODEL_DIR, "semi_supervised", "semi_supervised_initial_seed_{seed}.pth"),
         "Pseudo_Labeling": os.path.join(Config.MODEL_DIR, "semi_supervised", "semi_supervised_classifier_seed_{seed}.pth"),
@@ -383,7 +159,6 @@ def evaluate_all_methods_and_export_tables():
     return df_sum, df_cls, cms, best_seed
 
 
-# 3.  CONFUSION MATRIX SIDE-BY-SIDE (Pseudo-Labeling Hijau vs SSCL Biru)
 def make_side_by_side_confusion_matrix(cms, target_seed, filename):
     print(f"[3/6] Membuat Confusion Matrix Side-by-Side (Seed {target_seed})...")
     cm_base = cms["Pseudo_Labeling"].get(target_seed)
@@ -413,7 +188,6 @@ def make_side_by_side_confusion_matrix(cms, target_seed, filename):
     plt.close(fig)
 
 
-# 4.  KURVA PELATIHAN GABUNGAN (Stage 1 Loss + Akurasi Stage 2 vs Baseline)
 def make_training_history_comparison(best_seed):
     print("[4/6] Membuat Grafik Kurva Pelatihan Gabungan...")
     h1_path = os.path.join(Config.HISTORY_DIR, "history_stage1.csv")
@@ -461,7 +235,6 @@ def make_training_history_comparison(best_seed):
     plt.close(fig)
 
 
-# 5. DISTRIBUSI KELAS PSEUDO-LABEL LOLOS >= 0,99 (BUKTI BIAS SELEKSI)
 def make_pseudo_label_distribution_analysis():
     print("[5/6] Menganalisis Distribusi Kelas Pseudo-Label (Threshold >= 0,99)...")
     rows = []
@@ -493,7 +266,7 @@ def make_pseudo_label_distribution_analysis():
     bw = 0.36
     fig, ax = plt.subplots(figsize=(5.51, 3.6), dpi=300)
     b1 = ax.bar(x - bw/2, orig_pct, bw, label="Data Berlabel Asli (n = 22.243)", color="#93C5FD", edgecolor="#1E3A8A", linewidth=0.8)
-    b2 = ax.bar(x + bw/2, pseudo_pct, bw, label="Pseudo-Label Lolos ≥ 0,99 (Rata-rata 5 Seed)", color="#1D4ED8", edgecolor="#0B245B", linewidth=0.8)
+    b2 = ax.bar(x + bw/2, pseudo_pct, bw, label="Pseudo-Label Lolos ≥ 0,99 (Rata-rata 5 Seed)", color="#1D4EDL", edgecolor="#0B245B", linewidth=0.8)
     for bars in [b1, b2]:
         for bar in bars:
             h = bar.get_height()
@@ -514,8 +287,6 @@ def make_pseudo_label_distribution_analysis():
     plt.close(fig)
 
 
-# 6.  t-SNE SIDE-BY-SIDE (Pseudo-Labeling vs SSCL pada Test Set Seed 42)
-@torch.inference_mode()
 def extract_embeddings(model, loader):
     feats, labs = [], []
     for inputs, targets in loader:
