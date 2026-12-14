@@ -85,7 +85,7 @@ def main():
     plt.close(fig)
 
     # Print only the generic output path, never the selected source filename.
-    print(f"Visualisasi Log-Mel Spectrogram tersimpan di: {save_path}")
+    print(f"Visualisasi Log-Mel Spectrogram tersimpan di: {save_path} "
 
 
 if __name__ == "__main__":
