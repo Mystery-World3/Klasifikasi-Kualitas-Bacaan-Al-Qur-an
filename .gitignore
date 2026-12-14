@@ -58,3 +58,7 @@ summary_result.csv
 *.docx
 *.doc
 *.pdf
+
+# Personal / Draft files
+gemini.md
+draft_content.txt
